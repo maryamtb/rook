@@ -1,0 +1,54 @@
+#!/bin/sh
+# Connects this Codex or Claude Code session to the Rook app on this Mac.
+helper=
+inbox=
+find_rook() {
+  for app in "/Applications/Rook.app" "$HOME/Applications/Rook.app"; do
+    [ -x "$app/$inside" ] && { helper="$app/$inside"; return; }
+  done
+  # Renamed or kept somewhere else.
+  app=$(/usr/bin/mdfind "kMDItemCFBundleIdentifier == 'com.rook.app'" 2>/dev/null | /usr/bin/grep -v '/\.Trash/' | while read -r app; do
+    [ -x "$app/$inside" ] && { printf %s "$app"; break; }
+  done)
+  [ -n "$app" ] && helper="$app/$inside"
+}
+inside=Contents/Helpers/rook-mcp.app/Contents/MacOS/rook-mcp
+[ -n "$helper" ] || find_rook
+if [ ! -x "$helper" ]; then
+  [ "$1" = mcp ] || exit 0
+  echo "Rook isn’t installed on this Mac. Get it at https://userook.app" >&2
+  exit 1
+fi
+
+if [ "$1" = mcp ]; then exec "$helper" --town-inbox --inline-chat $inbox; fi
+
+# The Codex or Claude Code process running this hook. Several Codex terminals can share one.
+pid=$PPID client=
+while [ "${pid:-0}" -gt 1 ]; do
+  path=$(/bin/ps -o comm= -p "$pid")
+  case "${path##*/}" in
+    codex|codex-aarch64*|codex-x86_64*) client=codex; break ;;
+    claude|claude.exe) client=claude; break ;;
+    [0-9]*.[0-9]*) case "$path" in *claude*) client=claude; break ;; esac ;;
+  esac
+  pid=$(/bin/ps -o ppid= -p "$pid" | /usr/bin/tr -d ' ')
+done
+[ -n "$client" ] || exit 0
+raw=$(/bin/cat) input=
+# Rook gets these four fields. Prompts, replies and file paths stop here.
+keep() {
+  value=$(printf %s "$raw" | /usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null) || return 0
+  case "$value" in ''|*[\"\\]*|*[[:cntrl:]]*) return 0 ;; esac
+  input="$input,\"$1\":\"$value\""
+}
+for field in hook_event_name session_id agent_id agent_type; do keep "$field"; done
+input="{${input#,}}"
+send() { printf %s "$input" | "$helper" "$@" $inbox; }
+
+# Keeps this session in Town until it ends. Exits at once if it is already there.
+case "$1" in session|prompt|subagent) send --town-hold "$client" "$pid" >/dev/null 2>&1 & ;; esac
+case "$1" in
+  subagent|event) send --town-event "$client" ;;
+  prompt) send --save-suggestion "$client-inline" ;;
+esac
+exit 0

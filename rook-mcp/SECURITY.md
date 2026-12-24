@@ -75,7 +75,18 @@ If the parent crashes without closing its end of stdin, the EOF we normally rely
 
 ## Sandbox
 
-The bundled helper runs under the macOS app sandbox (`com.apple.security.app-sandbox = true`). Its only entitlement is `application-groups: AMKQ4HTK35.group.com.userook.rook`. Inside that container, it appends to `inbox-pending.jsonl` and reads the pause flag.
+The bundled helper runs under the macOS app sandbox (`com.apple.security.app-sandbox = true`). Its only entitlement is `application-groups: AMKQ4HTK35.group.com.userook.rook`. Inside that container, it:
+
+- appends saves to `inbox-pending.jsonl`
+- writes one collection at a time to `inbox-collection-review.json`, for you to review
+- keeps one marker file per agent session, so Rook Town can show it
+- reads your pause, off, Town and save suggestion settings
+
+## Plugin Hooks
+
+The [plugin script](../rook-plugin/scripts/rook) passes four fields to the helper: the event name, session ID, subagent ID and subagent type. It drops prompts, replies and file paths first. Rook Town markers hold the session ID, a hash of each subagent ID, the subagent type and a count of finished subagents.
+
+When save suggestions are on, the prompt hook adds a short instruction asking the agent to offer useful answers. The agent then sends the answer to the helper, and it's saved only if you accept.
 
 ## Reporting a Vulnerability
 

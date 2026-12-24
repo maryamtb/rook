@@ -2,44 +2,18 @@ import XCTest
 @testable import rook_mcp
 
 final class RateLimiterTests: XCTestCase {
-
-    override func setUp() {
-        super.setUp()
-        RateLimiter.resetForTesting()
-    }
-
-    func testFirstWriteSucceeds() {
-        XCTAssertTrue(RateLimiter.check())
-    }
-
-    func testAllowsUpToMaxWrites() {
-        for index in 1...RateLimiter.maxWrites {
+    // Exercise one continuous window. Release builds have no reset hook.
+    func testAllowsOneHundredWritesThenStaysLimited() {
+        for index in 1...100 {
             XCTAssertTrue(RateLimiter.check(), "Write \(index) should succeed")
         }
-    }
+        XCTAssertFalse(RateLimiter.check(), "Write 101 should fail")
+        XCTAssertFalse(RateLimiter.check(), "Further writes in the same window should fail")
 
-    func testRejectsWriteOverMax() {
-        for _ in 1...RateLimiter.maxWrites {
-            _ = RateLimiter.check()
-        }
-        XCTAssertFalse(RateLimiter.check(), "Write past the cap should fail")
-    }
-
-    func testStaysRejectedWithinWindow() {
-        for _ in 1...RateLimiter.maxWrites {
-            _ = RateLimiter.check()
-        }
-        XCTAssertFalse(RateLimiter.check())
-        XCTAssertFalse(RateLimiter.check())
-        XCTAssertFalse(RateLimiter.check())
-    }
-
-    func testResetReturnsCapacity() {
-        for _ in 1...RateLimiter.maxWrites {
-            _ = RateLimiter.check()
-        }
-        XCTAssertFalse(RateLimiter.check())
+        #if DEBUG
         RateLimiter.resetForTesting()
         XCTAssertTrue(RateLimiter.check(), "After reset, the limiter should accept new writes")
+        RateLimiter.resetForTesting()
+        #endif
     }
 }

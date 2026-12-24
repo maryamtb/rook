@@ -23,6 +23,7 @@ enum Server {
     }
 
     static func runStdioLoop() {
+        let connection = TownConnection(Constants.launch)
         while let line: String = readLine(strippingNewline: true) {
             guard !line.isEmpty else { continue }
             guard let data: Data = line.data(using: .utf8) else { continue }
@@ -31,33 +32,49 @@ enum Server {
             do {
                 request = try decoder.decode(JSONRPCRequest.self, from: data)
             } catch {
-                writeError(id: nil, code: -32700, message: "parse error")
+                if AppendToInboxHandler.offers != nil,
+                   let reply = try? decoder.decode([String: JSONValue].self, from: data),
+                   reply["method"] == nil, reply["id"] != nil {
+                    AppendToInboxHandler.handleFormResponse(reply)
+                } else {
+                    writeError(id: nil, code: -32700, message: "parse error")
+                }
                 continue
             }
 
-            guard request.jsonrpc == "2.0" else {
-                writeError(id: request.id, code: -32600, message: "invalid request: jsonrpc field missing or not \"2.0\"")
-                continue
-            }
+            dispatch(request)
+            connection?.observe(request, data: data)
+        }
+    }
 
-            let preInitOK: Set<String> = ["initialize", "notifications/initialized"]
-            if !AppendToInboxHandler.isInitialized && !preInitOK.contains(request.method) {
-                writeError(id: request.id, code: -32600, message: "invalid request: server not initialized")
-                continue
-            }
+    private static func dispatch(_ request: JSONRPCRequest) {
+        guard request.jsonrpc == "2.0" else {
+            writeError(id: request.id, code: -32600, message: "invalid request: jsonrpc field missing or not \"2.0\"")
+            return
+        }
 
-            switch request.method {
-            case "initialize":
-                AppendToInboxHandler.handleInitialize(id: request.id, params: request.params)
-            case "notifications/initialized":
-                break
-            case "tools/list":
-                AppendToInboxHandler.handleToolsList(id: request.id)
-            case "tools/call":
-                AppendToInboxHandler.handleToolsCall(id: request.id, params: request.params)
-            default:
-                writeError(id: request.id, code: -32601, message: "method not found: \(request.method)")
+        let preInitOK: Set<String> = ["initialize", "notifications/initialized"]
+        if !AppendToInboxHandler.isInitialized && !preInitOK.contains(request.method) {
+            writeError(id: request.id, code: -32600, message: "invalid request: server not initialized")
+            return
+        }
+
+        switch request.method {
+        case "initialize":
+            AppendToInboxHandler.handleInitialize(id: request.id, params: request.params)
+        case "notifications/initialized":
+            break
+        case "notifications/cancelled":
+            if case .object(let fields) = request.params,
+               let id = try? fields["requestId"]?.decode(as: JSONRPCID.self) {
+                AppendToInboxHandler.offers?.cancel(id)
             }
+        case "tools/list":
+            AppendToInboxHandler.handleToolsList(id: request.id)
+        case "tools/call":
+            AppendToInboxHandler.handleToolsCall(id: request.id, params: request.params)
+        default:
+            writeError(id: request.id, code: -32601, message: "method not found: \(request.method)")
         }
     }
 
@@ -69,7 +86,7 @@ enum Server {
         writeEncodable(JSONRPCErrorResponse(id: id ?? .null, error: JSONRPCError(code: code, message: message)))
     }
 
-    private static func writeEncodable<T: Encodable>(_ value: T) {
+    static func writeEncodable<T: Encodable>(_ value: T) {
         guard let data: Data = try? encoder.encode(value) else { return }
         FileHandle.standardOutput.write(data)
         FileHandle.standardOutput.write(Data([0x0a]))

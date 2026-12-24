@@ -10,11 +10,21 @@ struct InboxRow: Encodable {
     /// instead so distinct rows in a burst are never mistaken for replays.
     let rowId: String
     let tool: String = "appendToInbox"
-    let content: String
-    let title: String?
+    var content: String
+    var title: String?
     let clientName: String
     let clientVersion: String
     let status: String
+
+    func encoded(using encoder: JSONEncoder) throws -> Data {
+        // A refused save is an audit event. Never queue its note.
+        var row = self
+        if status != "ok" {
+            row.content = ""
+            row.title = nil
+        }
+        return try encoder.encode(row)
+    }
 }
 
 enum AppendToInboxWriter {
@@ -38,7 +48,7 @@ enum AppendToInboxWriter {
         clientVersion: String,
         status: String = "ok"
     ) -> Result {
-        guard let containerURL: URL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Constants.groupID) else {
+        guard let containerURL = Constants.inbox else {
             return .failure(code: -32001, message: "entitlement_unavailable: containerURL nil")
         }
         let pendingPath: String = containerURL.appendingPathComponent("inbox-pending.jsonl").path
@@ -54,7 +64,7 @@ enum AppendToInboxWriter {
             status: status
         )
 
-        guard let rowData: Data = try? encoder.encode(row) else {
+        guard let rowData: Data = try? row.encoded(using: encoder) else {
             return .failure(code: -32005, message: "store_write_failed: encode")
         }
         let line: Data = rowData + Data([0x0a])

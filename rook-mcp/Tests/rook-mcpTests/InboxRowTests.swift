@@ -20,7 +20,7 @@ final class InboxRowTests: XCTestCase {
             clientVersion: "0.7.2",
             status: "ok"
         )
-        let json = try String(data: encoder.encode(row), encoding: .utf8) ?? ""
+        let json = try String(data: row.encoded(using: encoder), encoding: .utf8) ?? ""
         XCTAssertTrue(json.contains("\"client_name\":\"claude-desktop\""))
         XCTAssertTrue(json.contains("\"client_version\":\"0.7.2\""))
         XCTAssertTrue(json.contains("\"row_id\":\"11111111-1111-1111-1111-111111111111\""))
@@ -60,7 +60,7 @@ final class InboxRowTests: XCTestCase {
             clientVersion: "1.0",
             status: "ok"
         )
-        let json = try String(data: encoder.encode(row), encoding: .utf8) ?? ""
+        let json = try String(data: row.encoded(using: encoder), encoding: .utf8) ?? ""
         XCTAssertTrue(json.contains("\"tool\":\"appendToInbox\""))
     }
 
@@ -74,7 +74,7 @@ final class InboxRowTests: XCTestCase {
             clientVersion: "1.0",
             status: "ok"
         )
-        let json = try String(data: encoder.encode(row), encoding: .utf8) ?? ""
+        let json = try String(data: row.encoded(using: encoder), encoding: .utf8) ?? ""
         XCTAssertFalse(json.contains("\"title\""))
     }
 
@@ -88,21 +88,25 @@ final class InboxRowTests: XCTestCase {
             clientVersion: "1.0",
             status: "ok"
         )
-        let json = try String(data: encoder.encode(row), encoding: .utf8) ?? ""
+        let json = try String(data: row.encoded(using: encoder), encoding: .utf8) ?? ""
+        XCTAssertTrue(json.contains("\"content\":\"hello\""))
         XCTAssertTrue(json.contains("\"title\":\"Meeting\""))
     }
 
-    func testPausedByUserStatusEncodes() throws {
+    func testPausedRowOmitsNoteTextAndTitle() throws {
         let row = InboxRow(
             ts: "2026-05-12T14:00:00Z",
             rowId: "11111111-1111-1111-1111-111111111111",
-            content: "hello",
-            title: nil,
+            content: "private text",
+            title: "private title",
             clientName: "x",
             clientVersion: "1.0",
             status: "paused_by_user"
         )
-        let json = try String(data: encoder.encode(row), encoding: .utf8) ?? ""
-        XCTAssertTrue(json.contains("\"status\":\"paused_by_user\""))
+        let data = try row.encoded(using: encoder)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+        XCTAssertEqual(fields["status"], "paused_by_user")
+        XCTAssertEqual(fields["content"], "")
+        XCTAssertNil(fields["title"])
     }
 }

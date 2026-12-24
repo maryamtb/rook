@@ -1,0 +1,10 @@
+{
+  "name": "rook",
+  "version": "1.0.0",
+  "description": "See your agents in Rook Town and save their answers to Rook",
+  "homepage": "https://userook.app/mcp",
+  "author": {
+    "name": "Rook"
+  },
+  "license": "MIT"
+}

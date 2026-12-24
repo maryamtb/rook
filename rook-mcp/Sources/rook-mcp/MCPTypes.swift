@@ -4,6 +4,8 @@ import Foundation
 
 struct InitializeParams: Decodable {
     let clientInfo: ClientInfo?
+    let protocolVersion: String?
+    let capabilities: [String: JSONValue]?
 }
 
 struct ClientInfo: Decodable {
@@ -15,6 +17,7 @@ struct InitializeResult: Encodable {
     let protocolVersion: String
     let capabilities: Capabilities
     let serverInfo: ServerInfo
+    var instructions: String? = nil
 }
 
 struct ServerInfo: Encodable {
@@ -61,6 +64,7 @@ struct InputSchema: Encodable {
 struct SchemaProperty: Encodable {
     let type: String
     let description: String
+    var items: InputSchema? = nil
 }
 
 // MARK: - tools/call
