@@ -15,5 +15,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "weekly",
       priority: 0.7,
     },
+    ...["pricing", "terms", "privacy", "refunds"].map(path => ({
+      url: `https://userook.app/${path}`,
+      lastModified: now,
+    })),
   ];
 }
