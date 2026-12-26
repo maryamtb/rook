@@ -1,33 +1,30 @@
 name: rook-mcp CI
 
 on:
+  pull_request:
   push:
     branches: [main]
-    paths:
-      - "rook-mcp/**"
-      - ".github/workflows/rook-mcp-ci.yml"
-  pull_request:
-    paths:
-      - "rook-mcp/**"
-      - ".github/workflows/rook-mcp-ci.yml"
 
 permissions:
   contents: read
 
 jobs:
   build-and-test:
-    runs-on: macos-14
-    defaults:
-      run:
-        working-directory: rook-mcp
+    runs-on: macos-26
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the plugin and both client manifests
+        run: python3 -I .github/check-plugin.py
 
       - name: Show Swift version
         run: swift --version
 
       - name: Build
-        run: swift build -c release
+        run: swift build -c release --package-path rook-mcp
 
       - name: Test
-        run: swift test
+        run: swift test --package-path rook-mcp
