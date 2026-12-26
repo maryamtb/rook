@@ -10,7 +10,7 @@ The [Rook plugin](../rook-plugin/README.md) sets up this server in Codex and Cla
 
 ## Install
 
-`rook-mcp` is included inside `Rook.app` at `Contents/Helpers/rook-mcp.app`. Install Rook from [userook.app](https://userook.app), then point your MCP client at the bundled binary:
+`rook-mcp` is included inside `Rook.app` at `Contents/Helpers/rook-mcp.app`. Install Rook from [userook.app](https://userook.app), then point your MCP client at the bundled binary. For manual connections, check that the path points to Rook 1.3.8 or later.
 
 ```
 /Applications/Rook.app/Contents/Helpers/rook-mcp.app/Contents/MacOS/rook-mcp
@@ -94,7 +94,7 @@ Saves text to the user's Rook notes app. The model should call this when the use
 | `content` | string | yes | The text to save. Up to 100,000 characters. |
 | `title` | string | no | Short heading shown above the content. Up to 200 characters. |
 
-**Response:** a confirmation like `Saved to Rook inbox under "Test".`
+The response `Saved to Rook inbox under "Test".` confirms that the helper wrote the entry to the local inbox queue. Rook imports queued entries when it runs.
 
 ### `save_collection`
 

@@ -66,20 +66,15 @@ struct AppendToInboxWriter {
     }
 
     private static func append(_ line: Data, to pendingPath: String, timestamp: String) -> Result {
-        // O_EXLOCK locks the file in the same step that opens it — but that
-        // atomicity does NOT cover a QUEUED open: the path resolves to the
-        // inode before blocking on the lock, so if Rook rotates
-        // inbox-pending → inbox-processing while we wait, we wake holding a
-        // lock on the RENAMED file and our row is deleted with it. After
-        // acquiring the lock, confirm the path still names our inode;
-        // otherwise retry against the fresh pending file.
+        // An open queued on O_EXLOCK can wake on the rotated inode.
+        // Check the path again while holding the lock.
         var fd: Int32 = -1
         var st: stat = stat()
         var attempts = 0
         while true {
-            fd = open(pendingPath, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_EXLOCK, 0o600)
+            fd = open(pendingPath, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW | O_EXLOCK, 0o600)
             if fd < 0 {
-                return .failure(code: -32005, message: "store_write_failed: open: \(errnoMsg())")
+                return .failure(code: -32005, message: "store_write_failed: open: \(errnoMsg()). Check inbox access, then retry this save verbatim.")
             }
             if fstat(fd, &st) != 0 {
                 close(fd)
@@ -103,7 +98,18 @@ struct AppendToInboxWriter {
         defer { close(fd) }
         defer { flock(fd, LOCK_UN) }
 
-        return flush(line, to: fd, timestamp: timestamp)
+        guard let record = separate(line, from: fd, size: st.st_size) else {
+            return .failure(code: -32005, message: "store_write_failed: Cannot read the last inbox byte. Check inbox access, then retry this save verbatim.")
+        }
+        return flush(record, to: fd, timestamp: timestamp)
+    }
+
+    private static func separate(_ line: Data, from fd: Int32, size: off_t) -> Data? {
+        guard size > 0 else { return line }
+        var last: UInt8 = 0
+        guard pread(fd, &last, 1, size - 1) == 1 else { return nil }
+        // A short write can leave the previous row without its line feed.
+        return last == 0x0a ? line : Data([0x0a]) + line
     }
 
     private static func flush(_ line: Data, to fd: Int32, timestamp: String) -> Result {

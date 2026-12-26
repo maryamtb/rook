@@ -21,11 +21,15 @@ sequenceDiagram
     MCP->>Pending: append JSON row
     MCP->>Pending: F_FULLFSYNC (force to disk)
     MCP->>Pending: close
-    MCP-->>Agent: success
+    MCP-->>Agent: queued on this Mac
     Note over Rook: Later (FSEvent or poll)
-    Rook->>Pending: rename → inbox-processing.jsonl
-    Rook->>Rook: add accepted saves to the inbox
-    Rook->>Pending: delete processing file
+    Rook->>Pending: rename → inbox-pending.processing.jsonl
+    alt Import succeeds
+        Rook->>Rook: persist accepted saves in the inbox
+        Rook->>Pending: delete processing file
+    else Batch cannot be read or saved
+        Rook->>Pending: retain batch for the next launch
+    end
 ```
 
 ## Input Sanitization
@@ -53,12 +57,13 @@ The Mac app and the signed helper in `Rook.app/Contents/Helpers/` share an app g
 
 The writer returns `-32001` when it has no inbox directory and `-32005` when it cannot write the file. The unit tests supply these conditions directly. They do not establish which processes macOS permits to write.
 
-## Atomic Inbox Append
+## Inbox append
 
-When `AppendToInboxWriter.write` opens the inbox file, three measures protect the write:
+The helper checks the inbox file before acknowledging a save.
 
 - The writer refuses a symlink at the final path component and checks that the opened file is regular.
 - After acquiring the exclusive lock it compares the file and device identifiers with the pending path. If the app rotated the file while the writer waited, the writer retries on the new path.
+- While holding the lock it checks the last byte of a nonempty file and adds a missing line feed before the next record. If the check fails, it refuses the append.
 - The writer checks the byte count and requires `F_FULLFSYNC` to succeed before acknowledging a save.
 
 ## Parent Exit Cleanup
