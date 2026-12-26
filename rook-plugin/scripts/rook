@@ -2,13 +2,30 @@
 # Connects this Codex or Claude Code session to the Rook app on this Mac.
 helper=
 inbox=
+bundle_version() {
+  info="$1/Contents/Info.plist"
+  identifier=$(/usr/bin/plutil -extract CFBundleIdentifier raw -expect string -o - "$info" 2>/dev/null) || return 1
+  [ "$identifier" = "$2" ] || return 1
+  /usr/bin/plutil -extract CFBundleShortVersionString raw -expect string -o - "$info" 2>/dev/null
+}
+compatible() {
+  [ -f "$1/$inside" ] && [ -x "$1/$inside" ] || return 1
+  version=$(bundle_version "$1" com.rook.app) || return 1
+  embedded=$(bundle_version "$1/Contents/Helpers/rook-mcp.app" com.userook.rook.mcp) || return 1
+  [ "$version" = "$embedded" ] || return 1
+  /usr/bin/awk -v version="$version" 'BEGIN {
+    if (version !~ /^[0-9]+\.[0-9]+(\.[0-9]+)?$/) exit 1
+    split(version, v, "[.]")
+    exit !(v[1] > 1 || (v[1] == 1 && (v[2] > 3 || (v[2] == 3 && v[3] >= 8))))
+  }'
+}
 find_rook() {
   for app in "/Applications/Rook.app" "$HOME/Applications/Rook.app"; do
-    [ -x "$app/$inside" ] && { helper="$app/$inside"; return; }
+    compatible "$app" && { helper="$app/$inside"; return; }
   done
   # Renamed or kept somewhere else.
   app=$(/usr/bin/mdfind "kMDItemCFBundleIdentifier == 'com.rook.app'" 2>/dev/null | /usr/bin/grep -v '/\.Trash/' | while read -r app; do
-    [ -x "$app/$inside" ] && { printf %s "$app"; break; }
+    compatible "$app" && { printf %s "$app"; break; }
   done)
   [ -n "$app" ] && helper="$app/$inside"
 }
@@ -16,7 +33,7 @@ inside=Contents/Helpers/rook-mcp.app/Contents/MacOS/rook-mcp
 [ -n "$helper" ] || find_rook
 if [ ! -x "$helper" ]; then
   [ "$1" = mcp ] || exit 0
-  echo "Rook isn’t installed on this Mac. Get it at https://userook.app" >&2
+  echo "Install or update Rook to 1.3.8 or later at https://userook.app, then reconnect." >&2
   exit 1
 fi
 

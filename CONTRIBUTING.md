@@ -21,7 +21,7 @@ swift test --package-path rook-mcp
 swift test -c release --package-path rook-mcp
 ```
 
-These checks need no installed Rook app, signing identity or agent account. The plugin check validates the files without running hooks. For a helper change, add a test using a temporary directory. A maintainer checks installation with the Mac app and pins a reviewed public commit for the next app build.
+These checks need no installed Rook app, signing identity or agent account. The plugin check tests app selection with temporary mock apps and leaves live hooks alone. For a helper change, add a test using a temporary directory. A maintainer checks installation with the Mac app and pins a reviewed public commit for the next app build.
 
 ## Contributing a community note
 

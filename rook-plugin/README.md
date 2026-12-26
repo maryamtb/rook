@@ -2,7 +2,7 @@
 
 See your Codex and Claude Code sessions, and their subagents, in Rook Town. Ask an agent to "Save this to Rook" and the answer arrives in your AI Inbox.
 
-Requires [Rook for Mac](https://userook.app) 1.3.8 or later. If you have multiple copies, the plugin looks in `/Applications/Rook.app` first.
+Requires [Rook for Mac](https://userook.app) 1.3.8 or later. The plugin checks `/Applications/Rook.app`, then `~/Applications/Rook.app`, then Spotlight. It skips older copies and copies whose bundled helper version differs from the app. If no compatible copy is available, install the latest Rook and reconnect.
 
 Run the command for your client.
 
