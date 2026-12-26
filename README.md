@@ -81,4 +81,6 @@ See [userook.app/changelog](https://userook.app/changelog).
 
 ## License
 
-Contents of this repository are released under the [MIT License](LICENSE). The compiled Rook macOS application is proprietary and distributed separately.
+The [Rook plugin](rook-plugin/) and [MCP helper](rook-mcp/) are open source under the [MIT License](LICENSE), which applies to the contents of this repository.
+
+The Rook Mac app is proprietary and distributed separately. The plugin and helper connect to Rook Town. They do not include its artwork or music.

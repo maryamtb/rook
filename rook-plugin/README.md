@@ -2,11 +2,13 @@
 
 See your Codex and Claude Code sessions, and their subagents, in Rook Town. Ask an agent to "Save this to Rook" and the answer arrives in your AI Inbox.
 
-Needs the Rook app for Mac: https://userook.app
+Requires [Rook for Mac](https://userook.app) 1.3.8 or later. If you have multiple copies, the plugin looks in `/Applications/Rook.app` first.
+
+Run the command for your client.
 
 ```sh
 codex plugin marketplace add maryamtb/rook && codex plugin add rook@rook
 claude plugin marketplace add maryamtb/rook && claude plugin install rook@rook
 ```
 
-Codex asks you to approve the hooks once. Town, saving and save suggestions each have their own switch in Rook, under Connect. Agents cannot read your Rook notes. The hooks drop your prompts and the replies before they reach Rook, so it only gets text you save or are offered to save.
+Codex asks you to approve the hooks once. Town, saving and save suggestions each have their own switch in Rook, under Connect. The helper has no tool for reading your notes. The hooks pass session and agent details to Rook and omit prompts, replies and file paths. Saves and save offers send their text separately. See [what the helper receives](../rook-mcp/SECURITY.md#plugin-hooks).

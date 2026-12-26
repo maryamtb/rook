@@ -2,7 +2,7 @@
 
 A Model Context Protocol server that saves text into the [Rook](https://userook.app) notes app on macOS. Speaks stdio JSON-RPC 2.0. It can save to Rook but has no tool for reading your notes.
 
-When an MCP client (Claude Desktop, Cursor, Claude Code, Codex, Gemini CLI, etc.) calls `append_to_inbox`, this server writes a JSON line to a shared macOS app-group container. Rook drains that container and turns each line into a note in your inbox.
+When an MCP client (Claude Desktop, Cursor, Claude Code, Codex, Gemini CLI, etc.) calls `append_to_inbox`, this server writes a JSON line to a shared macOS app-group container. Rook adds accepted saves to your inbox. Several saves can share a daily note.
 
 ## Plugin
 
@@ -98,7 +98,7 @@ Saves text to the user's Rook notes app. The model should call this when the use
 
 ### `save_collection`
 
-Sends one new project of 1 to 25 notes to Rook. Nothing is saved until you review it in Rook.
+Sends one new project of 1 to 25 notes to Rook. The proposal is stored locally for review. Rook creates the notes only if you accept it.
 
 ### `offer_to_save`
 
@@ -109,9 +109,9 @@ Asks whether to save an answer you have already seen. It's available only when s
 | Code | Slug | Meaning |
 |------|------|---------|
 | -32600 | invalid request | Missing or wrong `jsonrpc` version, or method called before `initialize` |
-| -32001 | entitlement_unavailable | App-group container not reachable (unsigned build) |
+| -32001 | entitlement_unavailable | The helper could not access its inbox or complete the request |
 | -32002 | rate_limited | More than 100 writes in the last 60 seconds |
-| -32003 | paused | MCP is paused in Rook (Settings → MCP → Resume) |
+| -32003 | paused | MCP is paused in Rook |
 | -32004 | input_invalid | Content or title failed validation, or params had wrong shape |
 | -32005 | store_write_failed | File write to the inbox failed, or the content is too long |
 | -32006 | disabled | MCP is turned off in Rook |
@@ -119,13 +119,14 @@ Asks whether to save an answer you have already seen. It's available only when s
 
 ## Building
 
-Requires Swift 5.9+ and macOS 14+:
+Use macOS 14 or later and Swift 5.9 or later. Run these commands at the repository root.
 
-```
-swift build -c release
+```sh
+swift build -c release --package-path rook-mcp
+swift test --package-path rook-mcp
 ```
 
-The resulting binary returns `entitlement_unavailable` on every tool call because it lacks Rook's team-ID signature and app-group entitlement. Only the binary inside `Rook.app/Contents/Helpers/` can deliver content to Rook.
+The tests use temporary directories and synthetic input. They do not exercise macOS app group permissions. For delivery to your notes, configure your client with the signed helper bundled with Rook. Standalone builds are for development and testing.
 
 ## Security
 

@@ -1,12 +1,26 @@
 # Contributing to Rook
 
-Thanks for the interest. This repo accepts **community notes** contributions.
+We welcome contributions to the [plugin](rook-plugin/), the [MCP helper](rook-mcp/) and [community notes](community-notes/).
 
 Notes are compact references for the tools, CLIs, and concepts you reach for regularly: kubectl, Docker, AWS, Git workflows, algorithm patterns. 
 
 The macOS app and the landing page are closed to outside contributions. Bugs and feature requests for the app are welcome in [issues](../../issues).
 
 ---
+
+## Contributing to the plugin or helper
+
+Agree on an [issue](../../issues) with a maintainer before changing code. Keep the pull request focused and link the issue. Use synthetic examples and keep credentials, real notes, chat transcripts and app assets out of the patch. Report sensitive findings through [private reporting](SECURITY.md).
+
+Run these checks from the repository root on macOS.
+
+```sh
+python3 -I .github/check-plugin.py
+swift build -c release --package-path rook-mcp
+swift test --package-path rook-mcp
+```
+
+These checks need no installed Rook app, signing identity or agent account. The plugin check validates the files without running hooks. For a helper change, add a test using a temporary directory. A maintainer checks installation with the Mac app and pins a reviewed public commit for the next app build.
 
 ## Contributing a community note
 

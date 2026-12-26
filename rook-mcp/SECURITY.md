@@ -24,7 +24,7 @@ sequenceDiagram
     MCP-->>Agent: success
     Note over Rook: Later (FSEvent or poll)
     Rook->>Pending: rename → inbox-processing.jsonl
-    Rook->>Rook: read each row, create note in inbox
+    Rook->>Rook: add accepted saves to the inbox
     Rook->>Pending: delete processing file
 ```
 
@@ -35,7 +35,7 @@ Every `append_to_inbox` call passes through `MCPSanitizer`:
 - **Title**: strip control characters, trim whitespace, reject if empty, truncate to 200 characters.
 - **Content**: strip null bytes, reject if empty, reject if longer than 100,000 characters.
 
-Rook renders inbox content as plain text rather than HTML, JavaScript, and markdown.
+Rook formats supported Markdown when displaying saved content.
 
 ## Rate Limit
 
@@ -45,23 +45,21 @@ Each spawned process counts independently. Two MCP clients running at the same t
 
 ## Pause Flag
 
-Rook writes a file `mcp-paused.flag` into the app-group container when the user toggles pause in Settings → MCP. Each `append_to_inbox` call checks for the file before writing. If present, the call returns `-32003 paused` and writes an audit row with `status: paused_by_user`, so the rejected attempt is recorded but no content reaches Rook's inbox.
+When a validated `append_to_inbox` request encounters `mcp-paused.flag`, the helper returns `-32003 paused`. The 1.3.8 helper attempts to record the refusal with the client name, version, time and status. It omits the title and clears the body before writing that row.
 
-Only binaries signed with Rook's team ID can write to that container, so no other process can create this file.
+## App group access
 
-## App Group as Trust Gate
+The Mac app and the signed helper in `Rook.app/Contents/Helpers/` share an app group. Use this bundled helper to deliver notes. macOS controls access to the shared directory. Resolving a path does not prove that a process can write there.
 
-The container path `AMKQ4HTK35.group.com.userook.rook` is reachable only by binaries signed under Apple Developer ID `AMKQ4HTK35` and entitled to that group. Random binaries on disk cannot write to Rook's inbox.
-
-`rook-mcp` is bundled inside `Rook.app/Contents/Helpers/` so it inherits Rook's team ID and entitlement at signing time. An unsigned build from this repository returns `entitlement_unavailable` for every call.
+The writer returns `-32001` when it has no inbox directory and `-32005` when it cannot write the file. The unit tests supply these conditions directly. They do not establish which processes macOS permits to write.
 
 ## Atomic Inbox Append
 
 When `AppendToInboxWriter.write` opens the inbox file, three measures protect the write:
 
-- **Symlink redirection blocked.** The open refuses to follow symlinks (`O_NOFOLLOW`), so the inbox path can't be swapped for one that points elsewhere.
-- **Mid-write rename blocked.** The lock and the open happen as a single step (`O_EXLOCK`). As two separate steps, Rook could rename the file from `inbox-pending.jsonl` to `inbox-processing.jsonl` between our open and our lock, leaving our write going to a file that's about to be deleted.
-- **Data flushed before reporting success.** Every write is forced to disk (`fcntl(fd, F_FULLFSYNC)`) before the success response goes back, so a power loss between our write and Rook's next drain doesn't lose a row we already reported as saved.
+- The writer refuses a symlink at the final path component and checks that the opened file is regular.
+- After acquiring the exclusive lock it compares the file and device identifiers with the pending path. If the app rotated the file while the writer waited, the writer retries on the new path.
+- The writer checks the byte count and requires `F_FULLFSYNC` to succeed before acknowledging a save.
 
 ## Parent Exit Cleanup
 
@@ -75,7 +73,7 @@ If the parent crashes without closing its end of stdin, the EOF we normally rely
 
 ## Sandbox
 
-The bundled helper runs under the macOS app sandbox (`com.apple.security.app-sandbox = true`). Its only entitlement is `application-groups: AMKQ4HTK35.group.com.userook.rook`. Inside that container, it:
+The bundled helper runs under the macOS app sandbox (`com.apple.security.app-sandbox = true`). It uses its app group entitlement to access the shared container. The helper performs the following operations there.
 
 - appends saves to `inbox-pending.jsonl`
 - writes one collection at a time to `inbox-collection-review.json`, for you to review
@@ -92,4 +90,4 @@ When save suggestions are on, the prompt hook adds a short instruction asking th
 
 Use GitHub's [private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability) on this repository (Security tab → "Report a vulnerability"). Please do not file public issues for security findings.
 
-If the report is reproducible and in scope (`MCPSanitizer`, `AppendToInboxWriter`, the JSON-RPC surface in `Server.swift` / `AppendToInboxHandler.swift`), a fix will be prepared in the private source repository and the OSS snapshot here will be updated as part of the next release.
+Include the client, Rook version and steps to reproduce with synthetic data. Keep personal notes, prompts and credentials out of the report.
