@@ -27,7 +27,10 @@ struct InboxRow: Encodable {
     }
 }
 
-enum AppendToInboxWriter {
+struct AppendToInboxWriter {
+    let directory: URL?
+    let client: ClientInfo
+
     enum Result {
         case success(timestamp: String)
         case failure(code: Int, message: String)
@@ -41,34 +44,28 @@ enum AppendToInboxWriter {
     }()
     private static let isoFormatter: ISO8601DateFormatter = ISO8601DateFormatter()
 
-    static func write(
-        content: String,
-        title: String?,
-        clientName: String,
-        clientVersion: String,
-        status: String = "ok"
-    ) -> Result {
-        guard let containerURL = Constants.inbox else {
+    func write(_ note: AppendToInboxArgs, status: String = "ok") -> Result {
+        guard let directory else {
             return .failure(code: -32001, message: "entitlement_unavailable: containerURL nil")
         }
-        let pendingPath: String = containerURL.appendingPathComponent("inbox-pending.jsonl").path
-
-        let timestamp: String = isoFormatter.string(from: Date())
-        let row: InboxRow = InboxRow(
+        let timestamp = Self.isoFormatter.string(from: Date())
+        let row = InboxRow(
             ts: timestamp,
             rowId: UUID().uuidString,
-            content: content,
-            title: title,
-            clientName: clientName,
-            clientVersion: clientVersion,
+            content: note.content,
+            title: note.title,
+            clientName: client.name,
+            clientVersion: client.version,
             status: status
         )
-
-        guard let rowData: Data = try? row.encoded(using: encoder) else {
+        guard let rowData = try? row.encoded(using: Self.encoder) else {
             return .failure(code: -32005, message: "store_write_failed: encode")
         }
-        let line: Data = rowData + Data([0x0a])
+        let path = directory.appendingPathComponent("inbox-pending.jsonl").path
+        return Self.append(rowData + Data([0x0a]), to: path, timestamp: timestamp)
+    }
 
+    private static func append(_ line: Data, to pendingPath: String, timestamp: String) -> Result {
         // O_EXLOCK locks the file in the same step that opens it — but that
         // atomicity does NOT cover a QUEUED open: the path resolves to the
         // inode before blocking on the lock, so if Rook rotates
@@ -106,6 +103,10 @@ enum AppendToInboxWriter {
         defer { close(fd) }
         defer { flock(fd, LOCK_UN) }
 
+        return flush(line, to: fd, timestamp: timestamp)
+    }
+
+    private static func flush(_ line: Data, to fd: Int32, timestamp: String) -> Result {
         let written: Int = line.withUnsafeBytes { ptr -> Int in
             Darwin.write(fd, ptr.baseAddress, ptr.count)
         }

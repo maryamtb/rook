@@ -154,34 +154,27 @@ enum AppendToInboxHandler {
         append(id: id, title: cleanedTitle, content: cleanedContent)
     }
 
+    private static var writer: AppendToInboxWriter {
+        let client = ClientInfo(name: clientName, version: clientVersion)
+        return AppendToInboxWriter(directory: Constants.inbox, client: client)
+    }
+
     private static func append(id: JSONRPCID?, title cleanedTitle: String?, content cleanedContent: String) {
+        let args = AppendToInboxArgs(content: cleanedContent, title: cleanedTitle)
         if PauseFlag.isPaused() {
             Server.log("paused: writing paused_by_user row for audit, returning -32003")
-            _ = AppendToInboxWriter.write(
-                content: cleanedContent,
-                title: cleanedTitle,
-                clientName: clientName,
-                clientVersion: clientVersion,
-                status: "paused_by_user"
-            )
+            _ = writer.write(args, status: "paused_by_user")
             Server.writeError(id: id, code: -32003, message: "paused: MCP is paused in Rook (Settings → MCP → Resume)")
             return
         }
 
-        write(id: id, args: AppendToInboxArgs(content: cleanedContent, title: cleanedTitle))
+        write(id: id, args: args)
     }
 }
 
 extension AppendToInboxHandler {
     private static func write(id: JSONRPCID?, args: AppendToInboxArgs, failureMessage: String? = nil) {
-        let result: AppendToInboxWriter.Result = AppendToInboxWriter.write(
-            content: args.content,
-            title: args.title,
-            clientName: clientName,
-            clientVersion: clientVersion
-        )
-
-        switch result {
+        switch writer.write(args) {
         case .success:
             // Layout-neutral: Rook decides how saves are materialized (grouped
             // by day or one note per save) from a user setting the helper can't
