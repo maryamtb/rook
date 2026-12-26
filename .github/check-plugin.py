@@ -1,4 +1,3 @@
-"""Check the local plugin layout without starting a client, a hook or Rook."""
 import json
 import os
 import subprocess
@@ -25,7 +24,9 @@ def check_manifests():
     claude = read(PLUGIN / ".claude-plugin/plugin.json")
     codex = read(PLUGIN / ".codex-plugin/plugin.json")
     require(claude["name"] == codex["name"] == "rook", "Client plugin names must match rook@rook")
-    require(claude["version"] == codex["version"] != "", "Client versions must match")
+    version = claude["version"]
+    require(isinstance(version, str) and version.strip() and version == codex["version"],
+            "Expected matching nonempty client versions")
     require(codex["hooks"] == "./hooks/hooks.json", "Codex must use the shared hooks")
     require(codex["mcpServers"]["rook-app"]["cwd"] == ".", "Run the Codex command from the plugin root")
     servers = read(PLUGIN / ".mcp.json")["mcpServers"]
@@ -38,6 +39,7 @@ def check_hooks():
     hooks = read(PLUGIN / "hooks/hooks.json")["hooks"]
     events = {"SessionStart": "session", "UserPromptSubmit": "prompt", "SessionEnd": "event",
               "SubagentStart": "subagent", "SubagentStop": "event"}
+    require(hooks.keys() == events.keys(), "Check the set of plugin hook events")
     for event, action in events.items():
         actions = [(h["type"], h["command"]) for group in hooks[event] for h in group["hooks"]]
         expected = ("command", f'"{CLAUDE_COMMAND}" {action}')
