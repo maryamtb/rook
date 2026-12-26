@@ -26,5 +26,8 @@ jobs:
       - name: Build
         run: swift build -c release --package-path rook-mcp
 
-      - name: Test
+      - name: Test in Debug
         run: swift test --package-path rook-mcp
+
+      - name: Test in Release
+        run: swift test -c release --package-path rook-mcp

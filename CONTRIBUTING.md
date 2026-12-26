@@ -18,6 +18,7 @@ Run these checks from the repository root on macOS.
 python3 -I .github/check-plugin.py
 swift build -c release --package-path rook-mcp
 swift test --package-path rook-mcp
+swift test -c release --package-path rook-mcp
 ```
 
 These checks need no installed Rook app, signing identity or agent account. The plugin check validates the files without running hooks. For a helper change, add a test using a temporary directory. A maintainer checks installation with the Mac app and pins a reviewed public commit for the next app build.

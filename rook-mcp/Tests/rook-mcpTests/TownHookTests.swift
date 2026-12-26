@@ -66,6 +66,7 @@ final class TownHookTests: XCTestCase {
         try send("SubagentStart", second, agent: "still here")
         XCTAssertEqual(children(second), 1)
         XCTAssertNotNil(try hold(first))
+        withExtendedLifetime(held) {}
     }
 
     func testClosingWhileWaitingAndAnExitedHostBothRelease() throws {
