@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "rook-app": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/rook",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

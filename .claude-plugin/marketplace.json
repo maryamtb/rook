@@ -1,0 +1,14 @@
+{
+  "name": "rook",
+  "owner": {
+    "name": "Rook"
+  },
+  "plugins": [
+    {
+      "name": "rook",
+      "source": "./rook-plugin",
+      "description": "See your agents in Rook Town and save their answers to Rook"
+    }
+  ],
+  "description": "Rook for Codex and Claude Code"
+}

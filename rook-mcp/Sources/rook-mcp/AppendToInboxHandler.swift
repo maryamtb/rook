@@ -4,28 +4,43 @@ enum AppendToInboxHandler {
     static var clientName: String = "unknown"
     static var clientVersion: String = "unknown"
     static var isInitialized: Bool = false
+    private(set) static var offers: SaveOffers?
 
     static func handleInitialize(id: JSONRPCID?, params: JSONValue?) {
-        if let params: JSONValue,
-           let initParams: InitializeParams = try? params.decode(as: InitializeParams.self),
-           let info: ClientInfo = initParams.clientInfo {
+        let initial = try? params?.decode(as: InitializeParams.self)
+        if let info = initial?.clientInfo {
             clientName = info.name
             clientVersion = info.version
         }
         isInitialized = true
         Server.log("initialized by client: \(clientName) v\(clientVersion)")
-        Server.writeResult(id: id, result: InitializeResult(
-            protocolVersion: Server.protocolVersion,
+        let server = Constants.server
+        offers = SaveOffers(directory: server?.directory, mode: server?.mode, params: initial)
+        let result = initialization(in: server?.directory, mode: server?.mode, version: offers?.version ?? Server.protocolVersion)
+        Server.writeResult(id: id, result: result)
+    }
+
+    static func initialization(in directory: URL?, mode: String?, version: String = Server.protocolVersion) -> InitializeResult {
+        var result = InitializeResult(
+            protocolVersion: version,
             capabilities: Capabilities(tools: [:]),
             serverInfo: ServerInfo(name: Server.name, version: Server.version)
-        ))
+        )
+        guard mode == "--inline-chat", SaveSuggestionHook.activeTopics(in: directory) != nil else { return result }
+        result.instructions = """
+        Use offer_to_save only when available and requested by the Rook inline hook on this turn. \
+        The form handles saving. Never ask for a typed reply and never retry a skipped or failed offer. \
+        Call append_to_inbox only when the user explicitly requests a manual save. \
+        If redirected, save only the replacement. If unclear, ask which part.
+        """
+        return result
     }
 
     static func handleToolsList(id: JSONRPCID?) {
         Server.log("tools/list requested")
         let appendToInbox: ToolDescriptor = ToolDescriptor(
             name: "append_to_inbox",
-            description: "Save text to the user's Rook notes app. Use this whenever the user asks to save, capture, remember, jot down, note, log, add, or stash something in Rook (or simply 'in my notes' / 'in my inbox' when Rook is the active notes app). Examples: 'save this to Rook', 'add this to my Rook inbox', 'remember this in Rook'.\n\nContent is rendered as markdown. Use ``` fenced code blocks (with a language hint like ```swift) for multi-line code. Use single backticks for inline code references like `foo()`. Headings: # through ######. Emphasis: **bold**, *italic*, ~~strikethrough~~. Lists: -, *, +, or 1.. Task lists: - [ ] and - [x] for todos. Links: [label](url).",
+            description: "Save text to the user's Rook notes app. Use this whenever the user asks to save, capture, remember, jot down, note, log, add, or stash something in Rook (or simply 'in my notes' / 'in my inbox' when Rook is the active notes app). Examples: 'save this to Rook', 'add this to my Rook inbox', 'remember this in Rook'.\n\nContent is rendered as markdown. Use ``` fenced code blocks (with a language hint like ```swift) for multi-line code. Use single backticks for inline code references like `foo()`. Headings: # through ######. Emphasis: **bold**, *italic*, ~~strikethrough~~. Lists: -, *, +, or 1.. Task lists: - [ ] and - [x] for todos. Links: [label](url). Use $x_i$ for inline LaTeX and $$ on separate lines around display equations. Keep math outside code fences.",
             inputSchema: InputSchema(
                 properties: [
                     "content": SchemaProperty(
@@ -34,7 +49,7 @@ enum AppendToInboxHandler {
                     ),
                     "title": SchemaProperty(
                         type: "string",
-                        description: "Short heading shown above the saved content. Up to 200 characters. Provide one when the snippet has a natural name (a file path, a function name, a topic). When omitted, the first line of content becomes the heading, so do NOT start content with a markdown heading marker if you're omitting this field."
+                        description: "Short heading shown above the saved content. Up to 200 characters. Provide one when the snippet has a natural name (a file path, a function name, a topic). When omitted, the first line becomes the heading unless it contains an equation. In that case Rook uses 'Equation' and keeps the math in the body."
                     )
                 ],
                 required: ["content"]
@@ -47,7 +62,8 @@ enum AppendToInboxHandler {
                 openWorldHint: false
             )
         )
-        Server.writeResult(id: id, result: ToolsListResult(tools: [appendToInbox]))
+        let tools = [appendToInbox, CollectionTool.descriptor, offers?.availableTool].compactMap { $0 }
+        Server.writeResult(id: id, result: ToolsListResult(tools: tools))
     }
 
     static func handleToolsCall(id: JSONRPCID?, params: JSONValue?) {
@@ -61,7 +77,17 @@ enum AppendToInboxHandler {
         Server.log("tools/call: \(callParams.name)")
 
         switch callParams.name {
+        case SaveOffers.tool.name where offers != nil:
+            if let request = offers?.begin(id: id, arguments: callParams.arguments) {
+                Server.writeEncodable(request)
+            } else {
+                skipOffer(id)
+            }
+        case CollectionTool.descriptor.name:
+            if let previous = offers?.supersede() { skipOffer(previous) }
+            CollectionTool.call(id: id, arguments: callParams.arguments, in: Constants.inbox)
         case "append_to_inbox":
+            if let previous = offers?.supersede() { skipOffer(previous) }
             handleAppendToInbox(id: id, arguments: callParams.arguments)
         default:
             Server.log("tool not found: \(callParams.name)")
@@ -93,6 +119,10 @@ enum AppendToInboxHandler {
             return
         }
 
+        validate(id: id, args: args)
+    }
+
+    private static func validate(id: JSONRPCID?, args: AppendToInboxArgs) {
         let cleanedContent: String
         switch MCPSanitizer.checkContent(args.content) {
         case .ok(let cleaned):
@@ -121,36 +151,37 @@ enum AppendToInboxHandler {
             cleanedTitle = nil
         }
 
+        append(id: id, title: cleanedTitle, content: cleanedContent)
+    }
+
+    private static var writer: AppendToInboxWriter {
+        let client = ClientInfo(name: clientName, version: clientVersion)
+        return AppendToInboxWriter(directory: Constants.inbox, client: client)
+    }
+
+    private static func append(id: JSONRPCID?, title cleanedTitle: String?, content cleanedContent: String) {
+        let args = AppendToInboxArgs(content: cleanedContent, title: cleanedTitle)
         if PauseFlag.isPaused() {
             Server.log("paused: writing paused_by_user row for audit, returning -32003")
-            _ = AppendToInboxWriter.write(
-                content: cleanedContent,
-                title: cleanedTitle,
-                clientName: clientName,
-                clientVersion: clientVersion,
-                status: "paused_by_user"
-            )
+            _ = writer.write(args, status: "paused_by_user")
             Server.writeError(id: id, code: -32003, message: "paused: MCP is paused in Rook (Settings → MCP → Resume)")
             return
         }
 
-        let result: AppendToInboxWriter.Result = AppendToInboxWriter.write(
-            content: cleanedContent,
-            title: cleanedTitle,
-            clientName: clientName,
-            clientVersion: clientVersion
-        )
+        write(id: id, args: args)
+    }
+}
 
-        switch result {
-        case .success(let timestamp):
-            Server.log("appended \(cleanedContent.count) chars (title: \(cleanedTitle ?? "none"), client: \(clientName))")
-            _ = timestamp
+extension AppendToInboxHandler {
+    private static func write(id: JSONRPCID?, args: AppendToInboxArgs, failureMessage: String? = nil) {
+        switch writer.write(args) {
+        case .success:
             // Layout-neutral: Rook decides how saves are materialized (grouped
             // by day or one note per save) from a user setting the helper can't
             // see, so the response must not imply a particular layout (e.g. a
             // date that suggests day-grouping).
             let summary: String
-            if let title: String = cleanedTitle {
+            if let title = args.title {
                 summary = "Saved to Rook inbox under \"\(title)\"."
             } else {
                 summary = "Saved to Rook inbox."
@@ -158,7 +189,26 @@ enum AppendToInboxHandler {
             Server.writeResult(id: id, result: ToolsCallResult(content: [TextContent(text: summary)]))
         case .failure(let code, let message):
             Server.log("append failed: code=\(code) msg=\(message)")
-            Server.writeError(id: id, code: code, message: message)
+            Server.writeError(id: id, code: code, message: failureMessage ?? message)
         }
+    }
+
+    static func handleFormResponse(_ message: [String: JSONValue]) {
+        guard let decision = offers?.resolve(message) else { return }
+        guard let note = decision.note else {
+            skipOffer(decision.id)
+            return
+        }
+        guard RateLimiter.check() else {
+            Server.writeError(id: decision.id, code: -32002, message: "Too many saves. Leave this offer unsaved and do not retry.")
+            return
+        }
+        let args = AppendToInboxArgs(content: note.content, title: note.title)
+        write(id: decision.id, args: args, failureMessage: "Could not confirm the save. Check Rook. Do not retry.")
+    }
+
+    private static func skipOffer(_ id: JSONRPCID?) {
+        let text = "Not saved. No further action needed."
+        Server.writeResult(id: id, result: ToolsCallResult(content: [TextContent(text: text)]))
     }
 }

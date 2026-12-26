@@ -9,8 +9,7 @@ enum PauseFlag {
     /// entitlements could write here, but rook-mcp is the only such process
     /// we ship.
     static func isPaused() -> Bool {
-        guard let container: URL = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: Constants.groupID) else { return false }
+        guard let container = Constants.inbox else { return false }
         return FileManager.default.fileExists(atPath: container.appendingPathComponent(fileName).path)
     }
 }
@@ -23,8 +22,7 @@ enum DisabledFlag {
     /// before the pause check so a disabled MCP refuses tool calls outright
     /// rather than journaling them. Same trust boundary as PauseFlag.
     static func isDisabled() -> Bool {
-        guard let container: URL = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: Constants.groupID) else { return false }
+        guard let container = Constants.inbox else { return false }
         return FileManager.default.fileExists(atPath: container.appendingPathComponent(fileName).path)
     }
 }
